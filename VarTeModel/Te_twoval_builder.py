@@ -16,8 +16,8 @@ import os
 import numpy as np
 import pyshtools as pysh
 
-TE_MAP_DIR = "Elastic_Thickness_Input_Maps"
-os.makedirs(TE_MAP_DIR, exist_ok=True)
+# Te maps live in Examples/data/Elastic_Thickness_Input_Maps
+from .paths import TE_MAP_DIR
 
 
 # ----------------------------------------------------------------- helpers --
@@ -111,6 +111,7 @@ def build_Te_indicator(w_src, lmax_grid, lmax_calc,
 
 
 def save_Te_indicator(f, meta, name="Te_twoval_tharsis"):
+    os.makedirs(TE_MAP_DIR, exist_ok=True)
     path = os.path.join(TE_MAP_DIR, name + ".npz")
     np.savez(path, f=f, **{k: np.array(v) for k, v in meta.items()})
     print(f"Saved indicator field -> {path}")

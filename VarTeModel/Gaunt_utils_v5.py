@@ -15,7 +15,8 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-CACHE_DIR  = "gaunt_cache"
+# One shared cache for every script: <repo root>/gaunt_cache
+from .paths import GAUNT_CACHE_DIR as CACHE_DIR
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 

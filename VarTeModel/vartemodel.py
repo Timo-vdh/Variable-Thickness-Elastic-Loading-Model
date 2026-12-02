@@ -50,7 +50,7 @@ from scipy.linalg import lu_factor, lu_solve
 from pyshtools.expand import MakeGridDH, SHExpandDH
 from Displacement_strain_planet.utils import corr_nmax_drho, DownContFilter
 
-from Gaunt_utils_v5 import (build_or_load_gaunt, selftest_gaunt,
+from .Gaunt_utils_v5 import (build_or_load_gaunt, selftest_gaunt,
                             selftest_term_weights, mode_degrees,
                             build_gidx, cell_sums_AB,
                             cell_sums_eta_dL, build_conv_matrix)

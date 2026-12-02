@@ -13,11 +13,12 @@ import os
 import numpy as np
 import pandas as pd
 import pyshtools as pysh
-from VarTeModel import VarTeModel
+from VarTeModel import (VarTeModel, 
+                        build_Te_indicator, Te_clm_from_indicator,
+                        TE_MAP_DIR, REPO_ROOT)
 import matplotlib.pyplot as plt
 from cmcrameri import cm as cmc
 from palettable import scientific as scm
-from Te_twoval_builder import (build_Te_indicator, Te_clm_from_indicator)
 
 # ============================== INPUTS ===================================
 lmax   = 50
@@ -43,7 +44,7 @@ Te_twoval_big = 100.0e3        # [m]
 Te_twoval_sml = 50.0e3         # [m] 
 
 # in case Te_source = 'map'
-Te_folder   = 'Elastic_Thickness_Input_Maps'
+Te_folder   = TE_MAP_DIR      # Examples/data/Elastic_Thickness_Input_Maps
 Te_filename = 'grl58258-sup-0002-data_set_1.dat'   # From Plesa et al. (2018)
 Te_column   = 4                # 0-based: column 4 = strain 1e-14, 5 = 1e-17
 
@@ -165,14 +166,14 @@ grid_w.plot(ax=ax2, cmap=cmc.roma_r,
 
 grid_dc = model.dc_lm.expand(**args_expand)/1e3
 grid_dc.plot(ax=ax3, cmap=cmc.navia, 
-             cb_label='Crustal root variations $\delta c$ [km]',
+             cb_label=r'Crustal root variations $\delta c$ [km]',
              ticks='WSne',
              **args_plot)
 
 sum_stress_grid = pysh.SHGrid.from_array(sum_stress)
 sum_stress_clm = sum_stress_grid.expand(lmax_calc=lmax)
 sum_stress_grid.plot(ax=ax4, cmap=scm.diverging.Vik_20.mpl_colormap, 
-                     cb_label='Sum principal horizontal stress $\sigma$ [MPa]',
+                     cb_label=r'Sum principal horizontal stress $\sigma$ [MPa]',
                      ticks='wSnE',
                      ylabel=None,
                      **args_plot) 
@@ -189,9 +190,9 @@ np.savez(file=os.path.join(ref_path, 'Reference_solutions_dclm'),
          lmax=lmax, grid_res=3*lmax,
          nu=nu, E=E, solve_for='dc_lm',
          T_c=T_c, rho_l=rho_l, rho_c=rho_c, rho_m=rho_m,
-         filter_type='Ma', filter_half=50,
-         nmax=5, delta_max=1e-6, iter_max=300, damp=True,
-         Te_source='map', Te_filename='grl58258-sup-0002-data_set_1.dat', Te_column=4,
+         filter_type=filter_type, filter_half=filter_half,
+         nmax=nmax, delta_max=delta_max, iter_max=iter_max, damp=damp,
+         Te_source=Te_source, Te_filename=Te_filename, Te_column=Te_column,
          
          Te_clm=Te_clm, w_clm=model.w_lm, dc_clm=model.dc_lm, sum_stress=sum_stress_clm
          )

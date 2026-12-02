@@ -7,14 +7,17 @@
 # 3) ... and except the files that belong in the public repo
 !.gitignore
 !.gitattributes
+!pyproject.toml
 !README.md
 !LICENSE
 !requirements.txt
 !VarTeModel/*
-!Examples/*
+!Examples/ref_solution/*.npz
 !Examples/data/Elastic_Thickness_Input_Maps/grl58258-sup-0002-data_set_1.dat
 !Examples/data/Tectonics_data/*
 !gaunt_cache/gaunt_plan_v5_lmax20_nu0.2500.npz
+__pycache__/
+*.egg-info/
 
 
 # To publish a file later, add a line here, e.g.:

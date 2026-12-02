@@ -7,14 +7,13 @@ along with a prescribed fraction of Airy isostasy, this example computes the
 localized admittance of several Martian volcanoes.
 
 Different Te inputs can be given by the user. Here, we assume a synthetic two-
-step distribution of low Te within the localization window and 
+step distribution of low Te within the localization window and high Te outside.
 """
 
 import numpy as np
 import pyshtools as pysh
-from VarTeModel import VarTeModel
+from VarTeModel import (VarTeModel, Te_clm_from_indicator, _sh_gaussian_smooth)
 import matplotlib.pyplot as plt
-from Te_twoval_builder import (Te_clm_from_indicator, _sh_gaussian_smooth)
 from matplotlib.lines import Line2D
 
 # ============================== INPUTS ===================================
@@ -77,9 +76,11 @@ geoid_clm.coeffs[0, 2, 0] *= percent_C20 / 100.0
 model = VarTeModel(
     R=R, g0=g0, mass=mass, lmax=lmax, solve_for=solve_for,
     T_c=T_c, rho_l=rho_l, rho_c=rho_c, rho_m=rho_m, E=E, nu=nu,
-    grid_expansion_res=grid_res, nmax=nmax, 
+    grid_expansion_res=grid_res, nmax=nmax,
     delta_max=delta_max,
-    iterate=iterate, iter_max=iter_max, damp=damp)
+    iterate=iterate, iter_max=iter_max, damp=damp,
+    DC_MODE=DC_MODE, DC_FRACTION=DC_FRACTION, DC_FROM_FILE=DC_FROM_FILE,
+    DC_TAPER=DC_TAPER, L_TAPER_ONE=L_TAPER_ONE, L_TAPER_ZERO=L_TAPER_ZERO)
 
 # Set some helper functions
 def twostep_Te_clm(case, Te_big, Te_sml, sigma_deg=2.0):
@@ -104,8 +105,7 @@ def geoid_to_mgal(geoid_clm):
     return g
 
 def loc_spectra(case, topo_km, grav_mgal):
-    """Multitaper localized admittance Z, correlation gamma and the 1-sigma
-    uncertainty of Z, sigma_Z^2 = (S_gg/S_hh)(1 - gamma^2)/(k - 1)."""
+    """Multitaper localized admittance Z and correlation gamma."""
     capwin = pysh.SHWindow.from_cap(theta=case['cap_angle'], lwin=case['lwin'])
     k = capwin.number_concentrated(0.99)          # tapers concentrated above 99%
     if k < 1:
@@ -143,7 +143,7 @@ for CASE in CASES:
     print(f'{CASE["label"]}: two-step Te = {Te_inner/1e3:.0f}/{Te_outer/1e3:.0f} km')
     Te_clm = twostep_Te_clm(CASE, Te_big=Te_outer, Te_sml=Te_inner)
     model.solve(topo_clm, geoid_clm, Te_clm)
-    twostep_out[(CASE["label"], Te_inner, Te_outer)] = model.G_lm
+    twostep_out[(CASE["label"], Te_inner, Te_outer)] = model.G_lm.copy()
 
 # Select which volcanoes to plot the admittance of.
 # Volcanoes with a high lwin need a high lmax to show up in the spectra!
