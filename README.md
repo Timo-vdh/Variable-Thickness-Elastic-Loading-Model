@@ -39,8 +39,9 @@ To the author's knowledge there is no other planetary elastic loading model that
 ## How to install and run VarTeModel
 Clone the repository with git:
 
-    git clone https://github.com/Timo-vdh/Variable-Thickness-Elastic-Loading-Model.git
-    cd Variable-Thickness-Elastic-Loading-Model
+    git clone https://github.com/<your-account>/Variable_Thickness_Elastic_Loading_Model.git
+    cd Variable_Thickness_Elastic_Loading_Model
+    pip install -e .
 
 or download it as a zip file and unzip.
 The required packages can be installed with pip:
