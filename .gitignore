@@ -10,13 +10,12 @@
 !README.md
 !LICENSE
 !requirements.txt
-!VarTeModel.py
-!Gaunt_utils_v5.py
-!Te_twoval_builder.py
-!VarTeModel_example_runner.py
+!VarTeModel/*
+!Examples/*
+!Examples/data/Elastic_Thickness_Input_Maps/grl58258-sup-0002-data_set_1.dat
+!Examples/data/Tectonics_data/*
 !gaunt_cache/gaunt_plan_v5_lmax20_nu0.2500.npz
-!Elastic_Thickness_Input_Maps/grl58258-sup-0002-data_set_1.dat
-!Tectonics_data/*
+
 
 # To publish a file later, add a line here, e.g.:
 # !examples/

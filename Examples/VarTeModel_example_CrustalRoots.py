@@ -20,7 +20,7 @@ from palettable import scientific as scm
 from Te_twoval_builder import (build_Te_indicator, Te_clm_from_indicator)
 
 # ============================== INPUTS ===================================
-lmax   = 20
+lmax   = 50
 T_c    = 40.0e3        # reference crustal thickness [m]; dc varies about it
 rho_l  = 2900.0        # surface load density   [kg/m3]
 rho_c  = 2900.0        # crust density          [kg/m3]
@@ -134,7 +134,7 @@ model = VarTeModel(
     filter_type=filter_type, filter_half=filter_half)
 
 # Run the model
-output = model.solve(topo_clm, geoid_clm, Te_clm)
+model.solve(topo_clm, geoid_clm, Te_clm)
 
 # Compute principal stresses (compression positive)
 (   min_stress,
@@ -170,6 +170,7 @@ grid_dc.plot(ax=ax3, cmap=cmc.navia,
              **args_plot)
 
 sum_stress_grid = pysh.SHGrid.from_array(sum_stress)
+sum_stress_clm = sum_stress_grid.expand(lmax_calc=lmax)
 sum_stress_grid.plot(ax=ax4, cmap=scm.diverging.Vik_20.mpl_colormap, 
                      cb_label='Sum principal horizontal stress $\sigma$ [MPa]',
                      ticks='wSnE',
@@ -179,4 +180,19 @@ sum_stress_grid.plot(ax=ax4, cmap=scm.diverging.Vik_20.mpl_colormap,
 plt.tight_layout()
 plt.show()
 
+
+# Save the input configuration and computed coefficients to be used as 
+# ground-truth references
+ref_path = "ref_solution"
+os.makedirs(ref_path, exist_ok=True)
+np.savez(file=os.path.join(ref_path, 'Reference_solutions_dclm'),
+         lmax=lmax, grid_res=3*lmax,
+         nu=nu, E=E, solve_for='dc_lm',
+         T_c=T_c, rho_l=rho_l, rho_c=rho_c, rho_m=rho_m,
+         filter_type='Ma', filter_half=50,
+         nmax=5, delta_max=1e-6, iter_max=300, damp=True,
+         Te_source='map', Te_filename='grl58258-sup-0002-data_set_1.dat', Te_column=4,
+         
+         Te_clm=Te_clm, w_clm=model.w_lm, dc_clm=model.dc_lm, sum_stress=sum_stress_clm
+         )
 

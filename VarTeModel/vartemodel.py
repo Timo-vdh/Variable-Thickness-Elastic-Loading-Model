@@ -46,8 +46,6 @@ import time
 import numpy as np
 import pyshtools as pysh
 import matplotlib.pyplot as plt
-from palettable import scientific as scm
-from cmcrameri import cm as cmc
 from scipy.linalg import lu_factor, lu_solve
 from pyshtools.expand import MakeGridDH, SHExpandDH
 from Displacement_strain_planet.utils import corr_nmax_drho, DownContFilter
@@ -104,7 +102,7 @@ class VarTeModel:
                               root does not satisfy the geoid equation, so its 
                               forward geoid cannot reproduce the observed one).
 
-    The density layer (INVERSE drho_lm mode):
+    The density layer (inverse drho_lm mode):
         Mt                  : top depth of the layer the lateral density sits, in [m].
         Mb                  : bottom depth of the layer the lateral density sits, in [m].
     Together with rho_l vs rho_c these fix which interfaces the density acts on. 
@@ -173,24 +171,18 @@ class VarTeModel:
         self.L_TAPER_ONE  = L_TAPER_ONE
         self.L_TAPER_ZERO = L_TAPER_ZERO
 
-        # --- the downward-continuation filter belongs to the INVERSE
+        # --- the downward-continuation filter belongs to the inverse
         #     problem (it regularises continuing the observed geoid down to
         #     the moho). The forward model continues the root's gravity up,
-        #     which only attenuates, so there is nothing to regularise: leave
-        #     filter_type = None unless you are reproducing a filtered
-        #     inversion, in which case the root no longer satisfies eq (1)
-        #     and the predicted geoid cannot match the observed one. --------
+        #     which only attenuates, so there is nothing to regularise.
         self.filter_type = filter_type
         self.filter_half = filter_half
-
 
         # --- Build the Gaunt plan once
         self.plan  = build_or_load_gaunt(self.lmax, self.nu)        
 
-
-
         # --- which quantity the system is solved for ---------------------
-        #   'G_lm'    forward: H and dc known -> w, G           (linear at nmax=1)
+        #   'G_lm'    forward: H and dc known -> w, G       (linear at nmax=1)
         #   'dc_lm'   inverse: H and G known  -> w, crustal root
         #   'drho_lm' inverse: H and G known  -> w, lateral density in [Mt, Mb]
         if solve_for not in ('G_lm', 'dc_lm', 'drho_lm'):
@@ -199,20 +191,19 @@ class VarTeModel:
         self.solve_for = solve_for
         # DSP's damping (Wieczorek et al. 2013): every third iteration takes the
         # average of the previous two corrections. On by default for dc_lm,
-        # whose Picard iteration oscillates without it.
+        # whose iterations oscillate without it.
         self.damp = (solve_for == 'dc_lm') if damp is None else damp
 
         if solve_for == 'G_lm':
             if filter_type is not None:
                 raise ValueError(
-                    "solve_for='G_lm' is a FORWARD model: eq (1) is substituted, "
+                    "solve_for='G_lm' is a forward model: eq (1) is substituted, "
                     "not inverted, so there is no downward continuation to "
-                    "filter. A live filter would amplify the predicted geoid. "
-                    "Set filter_type=None.")
+                    "filter. Set filter_type=None.")
         else:
             if DC_MODE is not None or DC_FROM_FILE is not None:
                 raise ValueError(
-                    f"solve_for={solve_for!r} SOLVES for the internal structure, "
+                    f"solve_for={solve_for!r} solves for the internal structure, "
                     "so a prescribed root is meaningless here. Set DC_MODE=None "
                     "and DC_FROM_FILE=None.")
                 # This is not entirely the case when solving for drho_lm, though 
@@ -220,7 +211,7 @@ class VarTeModel:
 
         # --- output ------------------------------------------------------
         self.savefigs = savefigs
-        self.savepath =  savepath
+        self.savepath = savepath
         self.plot_dc_spectrum = plot_dc_spectrum
         if savefigs:
             os.makedirs(savepath, exist_ok=True)
@@ -267,51 +258,43 @@ class VarTeModel:
         definitions.
         """
 
-        grid = T_e_parent.expand(lmax=self.grid_expansion_res)
-        print('Computing D and alpha using Te grid expanded to '
-              'lmax=grid_expansion_res')
         Te0_loc = T_e_parent.coeffs[0,0,0]
         Re_loc  = self.R - Te0_loc/2
+        
         # a Te map with no l >= 1 power is a constant-Te run: build D, alpha
         # and eta as exact monopoles instead of going through the grid
         is_constant_Te = not np.any(T_e_parent.coeffs[:, 1:, :])
         if is_constant_Te:
-            D = self.E*T_e_parent.coeffs[0,0,0]**3/(12*(1-self.nu**2))
-            D_coef = grid.expand().copy()
-            D_coef.coeffs[:,:,:] = 0
-            D_coef.coeffs[0,0,0] = D
-            D = pysh.SHCoeffs.from_array(D_coef.coeffs[:, :2*lmax+1, :2*lmax+1])
-
-            a = 1.0/(self.E*T_e_parent.coeffs[0,0,0])
-            a_coef = grid.expand().copy()
-            a_coef.coeffs[:,:,:] = 0
-            a_coef.coeffs[0,0,0] = a
-            a = pysh.SHCoeffs.from_array(a_coef.coeffs[:, :2*lmax+1, :2*lmax+1])
+            D = pysh.SHCoeffs.from_zeros(lmax=2*lmax)
+            D.coeffs[0,0,0] = self.E*T_e_parent.coeffs[0,0,0]**3/(12*(1-self.nu**2)) 
+            
+            a = pysh.SHCoeffs.from_zeros(lmax=2*lmax)
+            a.coeffs[0,0,0] = 1.0/(self.E*T_e_parent.coeffs[0,0,0])
 
             eta0_loc = 1.0/(1.0 + Te0_loc**2/(12.0*Re_loc**2))
-            D_eta = pysh.SHCoeffs.from_array(D.coeffs.copy());  D_eta.coeffs *= eta0_loc
-            a_eta = pysh.SHCoeffs.from_array(a.coeffs.copy());  a_eta.coeffs *= eta0_loc
-            eta_coef = grid.expand().copy()
-            eta_coef.coeffs[:,:,:] = 0
-            eta_coef.coeffs[0,0,0] = eta0_loc
-            eta_clm = pysh.SHCoeffs.from_array(eta_coef.coeffs[:, :2*lmax+1, :2*lmax+1])
-
+            eta = pysh.SHCoeffs.from_zeros(lmax=2*lmax)
+            eta.coeffs[0,0,0] = eta0_loc
+            
+            D_eta = D * eta0_loc
+            a_eta = a * eta0_loc
+        
         else:
-            D = pysh.SHGrid.from_array(self.E*grid.data**3/(12*(1-self.nu**2))).expand()
-            D = pysh.SHCoeffs.from_array(D.coeffs[:, :2*lmax+1, :2*lmax+1])
-            a = pysh.SHGrid.from_array(1.0/(self.E*grid.data)).expand()
-            a = pysh.SHCoeffs.from_array(a.coeffs[:, :2*lmax+1, :2*lmax+1])
+            grid = T_e_parent.expand(lmax=self.grid_expansion_res)
+            D = pysh.SHGrid.from_array(
+                self.E*grid.data**3/(12*(1-self.nu**2))).expand().pad(lmax=2*lmax)
+            a = pysh.SHGrid.from_array(
+                1.0/(self.E*grid.data)).expand().pad(lmax=2*lmax)
 
             eta_grid = 1.0/(1.0 + grid.data**2/(12.0*Re_loc**2))
-            D_eta = pysh.SHGrid.from_array(eta_grid*self.E*grid.data**3/(12*(1-self.nu**2))).expand()
-            D_eta = pysh.SHCoeffs.from_array(D_eta.coeffs[:, :2*lmax+1, :2*lmax+1])
-            a_eta = pysh.SHGrid.from_array(eta_grid/(self.E*grid.data)).expand()
-            a_eta = pysh.SHCoeffs.from_array(a_eta.coeffs[:, :2*lmax+1, :2*lmax+1])
-            eta_clm = pysh.SHGrid.from_array(eta_grid).expand()
-            eta_clm = pysh.SHCoeffs.from_array(eta_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
+            eta   = pysh.SHGrid.from_array(eta_grid).expand().pad(lmax=2*lmax)
 
-        print('D and alpha computed \n')
-        return D, a, D_eta, a_eta, eta_clm
+            D_eta = pysh.SHGrid.from_array(
+                eta_grid*self.E*grid.data**3/(12*(1-self.nu**2))).expand().pad(lmax=2*lmax)
+            a_eta = pysh.SHGrid.from_array(
+                eta_grid/(self.E*grid.data)).expand().pad(lmax=2*lmax)
+
+
+        return D, a, D_eta, a_eta, eta
 
     def build_dc_prescribed(self, topo_clm, lmax, force_airy=False):
         """
@@ -328,7 +311,7 @@ class VarTeModel:
         """
         if self.DC_MODE is None and not force_airy:
             return None
-        H = self.truncate(topo_clm, lmax).copy()
+        H = self.truncate(topo_clm, lmax)
         H.coeffs[0, 0, 0] = 0.0
 
         # Airy definition for spherical geometry, for equal pressure at equal depth
@@ -388,7 +371,7 @@ class VarTeModel:
 
     def load_dc_from_file(self, path, lmax, expect, Te_clm=None):
         """
-        Load the dc_lm solution exported by M5 and verify the two runs used the
+        Load a dc_lm solution and verify the two runs used the
         same configuration.
 
         `expect` is a dict of the M6 values to check against. A mismatch raises
@@ -436,12 +419,12 @@ class VarTeModel:
         dc[:, 0, 0] = 0.0        # dc is a variation about T_c: zero mean
         # Degree 1 is kept! It is the root that balances H_1 (it is what makes
         # G_1 = 0 in inverse runs), and with laterally varying Te it reaches 
-        # every degree of omega through max(Te-Tc,0), Te^2 and alpha. Zeroing 
-        # it here was the dominant inverse->forward discrepancy.
+        # every degree of omega through max(Te-Tc,0), Te^2 and alpha.
         
         L = int(file['lmax'])
         print(f"  loaded {path}: RMS(dc) = "
               f"{np.sqrt(np.mean(dc[:, 2:L+1, :]**2)):.4f} m\n")
+        
         return (pysh.SHCoeffs.from_array(dc, normalization='4pi'),
                 file['geoid_obs'].copy(), file['w'].copy())
 
@@ -511,9 +494,7 @@ class VarTeModel:
             self._grid_cache[k] = build()
         return self._grid_cache[k]
 
-    # ------------------------------------------------------------------
     #  Beuthe (2008) eq (58)/(66) eta placement helpers
-    # ------------------------------------------------------------------
     def _eta_fields(self, T_e_parent):
         """
         eta and eta*Te^2 on the solver grid. Re is built from the MEAN Te, as in
@@ -527,8 +508,7 @@ class VarTeModel:
 
     def _expand_band(self, grid, lmax):
         """Expand a grid and keep the 2*lmax+1 working band."""
-        c = pysh.SHGrid.from_array(grid).expand()
-        return pysh.SHCoeffs.from_array(c.coeffs[:, :2*lmax+1, :2*lmax+1])
+        return pysh.SHGrid.from_array(grid).expand().pad(lmax=2*lmax)
 
     def _eq1_halves(self, X_grid, T_e_parent, lmax):
         """
@@ -639,7 +619,7 @@ class VarTeModel:
         # -------------------- the interface reliefs ------------------------
         # Set the relief interface in coeffs, ensure correct degree-0 and make grid
         if interface == 'H':
-            dr_lm = self.truncate(topo_clm, lmax).coeffs.copy()
+            dr_lm = self.truncate(topo_clm, lmax).coeffs
             dr_lm[0, 0, 0] = R
             # topo is fixed within a pass, so its grid is worth caching. w and
             # w - dc change every iteration and are not.
@@ -649,7 +629,7 @@ class VarTeModel:
             # Saves time, because now it is not recomputed every iteration.
 
         elif interface == 'w':
-            dr_lm = self.truncate(w_clm, lmax).coeffs.copy()
+            dr_lm = self.truncate(w_clm, lmax).coeffs
             dr_lm[0, 0, 0] = R
             shape_grid = MakeGridDH(dr_lm, **args_grid)
         elif interface == 'wdc':
@@ -769,11 +749,9 @@ class VarTeModel:
         Degree 0 is preserved: the file relies on G[0,0,0] = R throughout (the
         Omega builders form the undulation as `geoid_clm.expand().data - R`).
         """
-        correction_G = corrG.copy()
-        correction_G[:, 0, 0] = 0.0
-        geoid_MS = self.truncate(geoid_clm, lmax).copy()
-        geoid_MS.coeffs -= correction_G
-
+        geoid_MS = self.truncate(geoid_clm, lmax)
+        geoid_MS.coeffs[:, 1:, :] -= corrG[:, 1:, :]   # degree 0 stays R
+        
         return geoid_MS
 
     def q_correction_from_geoid(self, corrG, corrGc, R, g0, mass):
@@ -926,7 +904,7 @@ class VarTeModel:
                                    lambda: MakeGridDH(HG_coeffs, **args_grid))
 
             # THE OMEGA FIELD
-            H_coeffs = self.truncate(topo_clm, lmax).coeffs.copy()
+            H_coeffs = self.truncate(topo_clm, lmax).coeffs
             H_coeffs[0, 0, 0] = 0
 
             # H-field is constant, so cache the grid
@@ -935,7 +913,7 @@ class VarTeModel:
 
         elif interface == 'w':
             # THE q FIELD = THE OMEGA FIELD FOR w
-            w_lm = self.truncate(w_clm, lmax).coeffs.copy()
+            w_lm = self.truncate(w_clm, lmax).coeffs
             w_lm[0, 0, 0] = 0.0                   # RELIEF (thinshell.py 1872)
             q_field = om_field = MakeGridDH(w_lm, **args_grid)
 
@@ -1018,8 +996,7 @@ class VarTeModel:
         om_c1, om_c2 = self._eq1_halves(om_grid, T_e_parent, lmax)
 
         # FIELD: eq-2:  Delta'( (eta*alpha) * omega ).  Product on the grid, Delta' after
-        a_om = pysh.SHGrid.from_array(a_grid * om_grid).expand()
-        a_om = pysh.SHCoeffs.from_array(a_om.coeffs[:, :2*lmax + 1, :2*lmax + 1])
+        a_om = pysh.SHGrid.from_array(a_grid * om_grid).expand().pad(2*lmax)
         for l in range(2*lmax + 1):
             a_om.coeffs[:, l, :] *= lap2_by_degree[l]
 
@@ -1081,15 +1058,13 @@ class VarTeModel:
         TeTc_grid = pysh.SHGrid.from_array(TeTc_grid_data).data
 
         # pre-weighted topo  H' = H / phi^(l+2)
-        Hp = pysh.SHGrid.from_array(topo_grid_eq1RHS).expand()
-        Hp = pysh.SHCoeffs.from_array(Hp.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Hp = pysh.SHGrid.from_array(topo_grid_eq1RHS).expand().pad(2*lmax)
         for l in range(Hp.coeffs.shape[1]):
             Hp.coeffs[:, l, :] *= 1.0 / RTcR_l2[l]
         Hp_grid = Hp.expand(lmax=self.grid_expansion_res).data
 
         # pre-weighted geoid  G' = rhobar(2l+1)/phi^(l+2) * G
-        Gp = pysh.SHGrid.from_array(geoid_grid_eq1RHS).expand()
-        Gp = pysh.SHCoeffs.from_array(Gp.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Gp = pysh.SHGrid.from_array(geoid_grid_eq1RHS).expand().pad(2*lmax)
         for l in range(Gp.coeffs.shape[1]):
             Gp.coeffs[:, l, :] *= rhobar2l1[l] / RTcR_l2[l]
         Gp_grid = Gp.expand(lmax=self.grid_expansion_res).data
@@ -1136,28 +1111,13 @@ class VarTeModel:
         MTeMt      = np.array(TeMt_grid.data)
         MTeMt[MTeMt > M] = M                           # min(Te - Mt, M)
 
-        # =====================================================================
         # drho_lm RHS fields (omega's drhom part; solve_for == 'drho_lm')
-        # ---------------------------------------------------------------------
         # omega gains  P_hat * drhom / R, and with dc = 0 the eq-(1) elimination
         # gives, PER DEGREE,
         #     drhom_H,lm = -Cbar_l * rho_l * H_lm / B_1_l
         #     drhom_G,lm = +           G_lm / B_1_l
         # so the omega content is the SPATIAL product
         #     P_hat(theta,phi) * drhom(theta,phi).
-        #
-        # STRUCTURAL FIXES vs the previous version:
-        #  1. P_hat was multiplied into H/G COEFFICIENT-WISE
-        #     (`H.coeffs[:,l,:] *= P_frac.coeffs[:,l,:]`). That is not a product
-        #     of two functions: (P*H)_lm != P_lm * H_lm. The product must be
-        #     formed on the GRID and re-expanded.
-        #  2. 1/B_1 was folded into P_hat's OWN coefficients, i.e. applied at the
-        #     FIELD degree. It belongs to drhom, i.e. to the degree of H/G --
-        #     it is applied to the H/G coefficients here, before the grid product.
-        #  3. The c2-half Laplacian was applied to the weighted H/G BEFORE
-        #     multiplying by P_hat. The operator is  Te^2 * Delta( P_hat * drhom ),
-        #     so Delta acts on the PRODUCT.
-        # =====================================================================
         Phat_g = MTeMt * TeMt0        # pure grid field
 
         def _drhom_part(source_coeffs, weights):
@@ -1261,21 +1221,13 @@ class VarTeModel:
 
         # Field Te
         Te_grid = T_e_parent_grid_eq1LHS 
-        Te_clm = pysh.SHGrid.from_array(Te_grid).expand()
-        Te_clm = pysh.SHCoeffs.from_array(Te_clm.coeffs[:, :2*lmax+1, :2*lmax+1])  
 
-        # Field Te^2 
-        Te2_grid = T_e_parent_grid_eq1LHS**2     
-        Te2_clm = pysh.SHGrid.from_array(Te2_grid).expand()
-        Te2_clm = pysh.SHCoeffs.from_array(Te2_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
 
         # Field max(Te-Tc,0)
         TeTc_grid = T_e_parent_grid_eq1LHS - self.T_c
         # If a value is below 0, set to 0 to apply the 'max' call
         TeTc_grid = np.array(TeTc_grid.data)    
         TeTc_grid[TeTc_grid < 0.0] = 0  
-        TeTc_clm = pysh.SHGrid.from_array(TeTc_grid).expand()
-        TeTc_clm = pysh.SHCoeffs.from_array(TeTc_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
 
         # Field gTe (variable-Te fix)
         # gravity at the LOCAL shell-base depth,
@@ -1290,8 +1242,6 @@ class VarTeModel:
 
         # Field Tc if Tc < Te else 0
         Tcind_grid_1 = np.where(T_e_parent_grid_eq1LHS > self.T_c, self.T_c, 0.0)
-        Tcind_clm_1  = pysh.SHGrid.from_array(Tcind_grid_1).expand()
-        Tcind_clm_1  = pysh.SHCoeffs.from_array(Tcind_clm_1.coeffs[:, :2*lmax+1, :2*lmax+1])
 
 
         # ------- THE PREFACTORS OF THE EQ1 RHS OMEGA TERMS -------
@@ -1334,17 +1284,6 @@ class VarTeModel:
         factor_fdc1_w =  2*Re**3 * self.nu/(1-self.nu) * g_m * self.drhol * Kalousova_scaler1 * corr1
         factor_fdc2_w = -Re/12   * self.nu/(1-self.nu) * g_m * self.drhol * Kalousova_scaler1 * corr1
 
-        # Wrap gTe in the factor fields for 1c and 1f
-        gTeTeTc_clm = pysh.SHGrid.from_array(gTe_grid * TeTc_grid).expand()
-        gTeTeTc_clm = pysh.SHCoeffs.from_array(gTeTeTc_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
-
-        # REMOVED: gTeTe2TeTc_clm = gTe*Te^2*max  was a PRE-MULTIPLIED single
-        # field for term 1f. That cannot express group 2: the operator is
-        # Te^2 . Delta( gTe*max . w ), i.e. Te^2 OUTSIDE the Laplacian and
-        # gTe*max INSIDE. Convolving with one merged field (Te^2*gTe*max) is a
-        # different operator. 1f is now built in build_A_tilde_group2 from the
-        # separate Te2_unstr (outer) and gTemax_unstr (inner) vectors in g2.
-
 
         # ------- drho_lm VARIABLES AND FIELDS -------
         _dl   = self.drho_layer(lmax, R, g0, mass)
@@ -1371,11 +1310,8 @@ class VarTeModel:
                            - g0*self.drho**2*Cp*RTcR
                            + (g_M*M - g0*self.drho*B_2) * Dw_arr )
 
-        # STEP 1: dc-branch q w-coupling, precomputed here (was inline in
-        # solve_beuthe). Lam_q_dc = q_H with rho_l -> drhol; zero iff rho_l==rho_c.
-        # DC FILTER: negl2 IS 1/P2 -> x F1 ; nl1 IS phi/P2 -> x F1/F2.
-        # (RTcR_l2 above belongs to the DRHO branch's Dw_arr and is NOT filtered
-        #  here -- in that branch DSP sets DCfilter_mohoD = ones.)
+        # dc-branch q w-coupling, precomputed here. 
+        # Lam_q_dc = q_H with rho_l -> drhol; zero iff rho_l==rho_c.
         DCfilter_mohoD, DCfilter_mohoDc, _, _ = self.DCfilters(2*lmax)
         RTcR_nl1     = (np.array([RTcR**(-(l+1)) for l in range(2*lmax+1)])
                         * DCfilter_mohoD / DCfilter_mohoDc)
@@ -1387,8 +1323,6 @@ class VarTeModel:
 
         # P_hat as a pure GRID field (no 1/B_1 baked in -- that lives in Dw_arr)
         Phat_g   = TeMt0 * MTeMt
-        Phat_clm = pysh.SHGrid.from_array(Phat_g).expand()
-        Phat_clm = pysh.SHCoeffs.from_array(Phat_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
 
         fdrho_w1 = -2*Re**3 * self.nu/(1-self.nu) * g_m * self.drho * Kalousova_scaler1 * corr1
         fdrho_w2 =  Re/12   * self.nu/(1-self.nu) * g_m * self.drho * Kalousova_scaler1 * corr1
@@ -1409,8 +1343,6 @@ class VarTeModel:
         Omega_LHS_1c_unstr = factorLHS_omega1c * vec(eta_g * gTe_grid * TeTc_grid)
 
         # ---- group-2 ingredients: FACTORS + separate inner field vectors ------
-        gTemax_clm = pysh.SHGrid.from_array(gTe_grid * TeTc_grid).expand()
-        gTemax_clm = pysh.SHCoeffs.from_array(gTemax_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
         g2 = dict(
             f1d          = factorLHS_omega1d,
             f1e          = factorLHS_omega1e,
@@ -1494,32 +1426,26 @@ class VarTeModel:
 
         # Field RHS 2a: lap2 * Te*H*alpha grid
         TeHa_grid = T_e_parent_grid_eq2RHS * topo_grid_eq2RHS * alpha_grid_eq2RHS
-        TeHa_clm = pysh.SHGrid.from_array(TeHa_grid).expand()
-        TeHa_clm = pysh.SHCoeffs.from_array(TeHa_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
+        TeHa_lap = pysh.SHGrid.from_array(TeHa_grid).expand().pad(2*lmax)
         # Perform multiplication with laplacian2, by multiplying it with 
         # the TeHa coefficients for the degrees l only
-        TeHa_lap = TeHa_clm.copy()
         for l in range(TeHa_lap.coeffs.shape[1]):
             TeHa_lap.coeffs[:, l, :] *= lap2_by_degree[l]
 
 
         # (same H', G'; here each product also carries alpha and the Laplacian is +2)
-        Hp = pysh.SHGrid.from_array(topo_grid_eq2RHS).expand()
-        Hp = pysh.SHCoeffs.from_array(Hp.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Hp = pysh.SHGrid.from_array(topo_grid_eq2RHS).expand().pad(2*lmax)
         for l in range(Hp.coeffs.shape[1]): 
             Hp.coeffs[:, l, :] *= 1.0/RTcR_l2[l]
         Hp_grid = Hp.expand(lmax=self.grid_expansion_res).data
 
-        Gp = pysh.SHGrid.from_array(geoid_grid_eq2RHS).expand()
-        Gp = pysh.SHCoeffs.from_array(Gp.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Gp = pysh.SHGrid.from_array(geoid_grid_eq2RHS).expand().pad(2*lmax)
         for l in range(Gp.coeffs.shape[1]): 
             Gp.coeffs[:, l, :] *= 1/( rhobar2l1[l] * RTcR_l2[l] )
         Gp_grid = Gp.expand(lmax=self.grid_expansion_res).data
 
-        d_dc1 = pysh.SHGrid.from_array(TeTc_grid * Hp_grid * alpha_grid_eq2RHS).expand()   # max*H'*alpha
-        d_dc1 = pysh.SHCoeffs.from_array(d_dc1.coeffs[:, :2*lmax+1, :2*lmax+1])
-        d_dc2 = pysh.SHGrid.from_array(TeTc_grid * Gp_grid * alpha_grid_eq2RHS).expand()   # max*G'*alpha
-        d_dc2 = pysh.SHCoeffs.from_array(d_dc2.coeffs[:, :2*lmax+1, :2*lmax+1])
+        d_dc1 = pysh.SHGrid.from_array(TeTc_grid * Hp_grid * alpha_grid_eq2RHS).expand().pad(2*lmax)   # max*H'*alpha
+        d_dc2 = pysh.SHGrid.from_array(TeTc_grid * Gp_grid * alpha_grid_eq2RHS).expand().pad(2*lmax)   # max*G'*alpha
         for l in range(d_dc1.coeffs.shape[1]):       # Laplacian+2 on the inner product (as in 2a)
             d_dc1.coeffs[:, l, :] *= lap2_by_degree[l]
             d_dc2.coeffs[:, l, :] *= lap2_by_degree[l]
@@ -1528,9 +1454,7 @@ class VarTeModel:
             dc_pre_grid2 = self.truncate(dc_pre, lmax).expand(
                                lmax=self.grid_expansion_res).data
             d_dcp = pysh.SHGrid.from_array(
-                        TeTc_grid * dc_pre_grid2 * alpha_grid_eq2RHS).expand()
-            d_dcp = pysh.SHCoeffs.from_array(
-                        d_dcp.coeffs[:, :2*lmax+1, :2*lmax+1])
+                        TeTc_grid * dc_pre_grid2 * alpha_grid_eq2RHS).expand().pad(2*lmax)
             for l in range(d_dcp.coeffs.shape[1]):
                 d_dcp.coeffs[:, l, :] *= lap2_by_degree[l]
 
@@ -1551,8 +1475,7 @@ class VarTeModel:
 
 
         P_frac = -0.5 * self.nu/(1-self.nu) * g_M * MTeMt * TeMt0
-        P_frac = pysh.SHGrid.from_array(P_frac).expand()
-        P_frac = pysh.SHCoeffs.from_array(P_frac.coeffs[:, :2*lmax+1, :2*lmax+1])
+        P_frac = pysh.SHGrid.from_array(P_frac).expand().pad(2*lmax)
         for l in range(P_frac.coeffs.shape[1]):
             P_frac.coeffs[:, l, :] *= 1/B_1[l]
 
@@ -1571,14 +1494,13 @@ class VarTeModel:
         Phat_g2 =  MTeMt * TeMt0
 
         def _drhom_grid2(src_clm, wts):
-            c = pysh.SHCoeffs.from_array(np.array(src_clm.coeffs[:, :2*lmax+1, :2*lmax+1]))
+            c = src_clm.pad(2*lmax)
             for l in range(c.coeffs.shape[1]):
                 c.coeffs[:, l, :] *= wts[l]
             return c.expand(lmax=self.grid_expansion_res).data
 
         def _eq2_field(prod_grid):
-            c = pysh.SHGrid.from_array(alpha_grid_eq2RHS * prod_grid).expand()
-            c = pysh.SHCoeffs.from_array(c.coeffs[:, :2*lmax+1, :2*lmax+1])
+            c = pysh.SHGrid.from_array(alpha_grid_eq2RHS * prod_grid).expand().pad(2*lmax)
             for l in range(c.coeffs.shape[1]):
                 c.coeffs[:, l, :] *= lap2_by_degree[l]
             return c
@@ -1606,12 +1528,12 @@ class VarTeModel:
 
         # ------ ASSEMBLY ------
         Omega_RHS2_coeffs = ( 
-                               factor2a_omega       * TeHa_lap.coeffs[:, :lmax+1, :lmax+1]
-                            + (factorRHS_omega2_dc1 * d_dc1.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'dc_lm' else 0)
-                            + (factorRHS_omega2_dc2 * d_dc2.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'dc_lm' else 0)
+                               factor2a_omega         * TeHa_lap.coeffs[:, :lmax+1, :lmax+1]
+                            + (factorRHS_omega2_dc1   * d_dc1.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'dc_lm' else 0)
+                            + (factorRHS_omega2_dc2   * d_dc2.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'dc_lm' else 0)
                             + (factorRHS_omega2_drho1 * d_drho1.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'drho_lm' else 0)
                             + (factorRHS_omega2_drho2 * d_drho2.coeffs[:, :lmax+1, :lmax+1] if self.solve_for == 'drho_lm' else 0)
-                            + (factorRHS_omega2_dcp * d_dcp.coeffs[:, :lmax+1, :lmax+1] if (dc_pre is not None and self.solve_for == 'G_lm') else 0)
+                            + (factorRHS_omega2_dcp   * d_dcp.coeffs[:, :lmax+1, :lmax+1] if (dc_pre is not None and self.solve_for == 'G_lm') else 0)
                             )
 
         # Then transform to an 'unstructured' vector (structure same as that of y in
@@ -1655,20 +1577,16 @@ class VarTeModel:
 
         # Field 2a: Te * alpha
         Tea_grid = T_e_parent_grid_eq2LHS * a_grid_eq2LHS
-        Tea_clm = pysh.SHGrid.from_array(Tea_grid).expand()
-        Tea_clm = pysh.SHCoeffs.from_array(Tea_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
-
+        Tea_clm = pysh.SHGrid.from_array(Tea_grid).expand().pad(2*lmax)
         # Field 2b: alpha
         a_clm_copy = a_clm.copy()
         a_clm_copy.coeffs = a_clm_copy.coeffs[:, :2*lmax+1, :2*lmax+1]
         Tcind_grid_2 = np.where(T_e_parent_grid_eq2LHS > self.T_c, self.T_c, 0.0)    
-        Tcinda_clm   = pysh.SHGrid.from_array(Tcind_grid_2 * a_grid_eq2LHS.data).expand()
-        Tcinda_clm   = pysh.SHCoeffs.from_array(Tcinda_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Tcinda_clm   = pysh.SHGrid.from_array(Tcind_grid_2 * a_grid_eq2LHS.data).expand().pad(2*lmax)
 
         # Field 2c: max(Te-Tc,0) * alpha
         gTeTeTca_grid = gTe_grid * TeTc_grid * a_grid_eq2LHS  # gTe grid folded into here for variable Te
-        gTeTeTca_clm  = pysh.SHGrid.from_array(gTeTeTca_grid).expand()
-        gTeTeTca_clm  = pysh.SHCoeffs.from_array(gTeTeTca_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
+        gTeTeTca_clm  = pysh.SHGrid.from_array(gTeTeTca_grid).expand().pad(2*lmax)
 
 
 
@@ -1685,15 +1603,13 @@ class VarTeModel:
         MTeMt[MTeMt > M] = M                           # min(Te - Mt, M)
 
         # 2d's field is max*alpha (NOT gTe*max*alpha -- gTe belongs to 2c only)
-        TeTca_grid = pysh.SHGrid.from_array(TeTc_grid * a_grid_eq2LHS).expand()
-        TeTca_clm = pysh.SHCoeffs.from_array(TeTca_grid.coeffs[:, :2*lmax+1, :2*lmax+1])
+        TeTca_clm = pysh.SHGrid.from_array(TeTc_grid * a_grid_eq2LHS).expand().pad(2*lmax)
 
         # drho branch: omega's drhom term  P_hat*drhom/R  contributes the
         # w-coupling  P_hat * w_corr  (w_corr per-degree, P_hat a field) -> supplied to
         # solve_beuthe as a separate (field, diagonal) pair, since the operand
         # weight cannot be folded into a single convolution field.
-        Phata_clm = pysh.SHGrid.from_array( MTeMt * TeMt0 * a_grid_eq2LHS ).expand()
-        Phata_clm = pysh.SHCoeffs.from_array(Phata_clm.coeffs[:, :2*lmax+1, :2*lmax+1])
+        Phata_clm = pysh.SHGrid.from_array( MTeMt * TeMt0 * a_grid_eq2LHS ).expand().pad(2*lmax)
 
 
         # ------ PREFACTORS OF THE EQ2 LHS OMEGA TERMS ------
@@ -1767,11 +1683,6 @@ class VarTeModel:
         # DC FILTER (moho, dc_lm branch): RTcR_l2 carries the eq-(1) moho
         # continuation, so dividing it by DCfilter_mohoD makes every 1/RTcR_l2 below pick
         # up x DCfilter_mohoD. See DCfilters.
-        # NOTE: RTcR_l2 is REDEFINED further down for the drho_lm block, so any
-        # dc-branch use BELOW that point must not rely on this name. The degree-1
-        # block near the end of this function was doing exactly that, and the
-        # filter silently did not reach degree 1. DCfilter_mohoD is kept under its
-        # own name for that reason.
         DCfilter_mohoD = self.DCfilters(2 * lmax)[0]
         RTcR_l2 = (np.array([((R-self.T_c)/R)**(l+2) for l in range(2 * lmax + 1)])
                    / DCfilter_mohoD)
@@ -1780,11 +1691,7 @@ class VarTeModel:
         RTcR_l1 = np.array([((R-self.T_c)/R)**(l) for l in range(2 * lmax + 1)])
         # --->> CHANGED FROM (l+1) TO (l) TO ALIGN WITH DSP
 
-        # (R-Tc)/R^(-l+1) for degrees l
-        # DC FILTER: phi**(-l-1) IS phi/P2, so it carries BOTH moho filters.
-        # Building it from the already-filtered RTcR_l2 inherits F1 automatically;
-        # dividing by F2 supplies the eq-(2) half.  -> x F1/F2, as derived in
-        # DCfilters.
+        # (R-Tc)/R^(-l+1) for degrees l with filter
         RTcR_negl1 = RTcR / (RTcR_l2 * self.DCfilters(2 * lmax)[1])  # [1] = mohoDc
         # --->> CHANGED FROM (-l+1) TO (-l-1) TO ALIGN WITH DSP
 
@@ -1892,11 +1799,6 @@ class VarTeModel:
         if self.solve_for == 'dc_lm':
             # DC FILTER: eq (1) at l = 1 with w_1 = 0, so dc1 picks up
             # x DCfilter_mohoD[1] like every other eq-(1) elimination.
-            # RTcR**3 is written out rather than reusing RTcR_l2, because that
-            # name has been REBOUND to the unfiltered drho-branch array above --
-            # using it here left degree 1 unfiltered and produced a degree-1
-            # Omega/A-S mismatch that appeared only in the dc_lm branch with the
-            # filter on.
             dc1      = ((self.rho_l * H1 - self.rhobar * G1) * DCfilter_mohoD[1]
                         / (self.drho * RTcR**3))                          # eq(1), w_1 = 0
             q_phys_1 = g0 * self.rho_l * (H1 - G1) - g_m * self.drho * dc1        # eq(3), Gc_1 = w_1 = 0
@@ -2092,12 +1994,10 @@ class VarTeModel:
 
         TeH_grid = T_e_parent_grid_copyOmega * topo_grid_copyOmega
 
-        # FIX (operator ordering): apply the per-degree dc-elimination weights to
-        # H and G FIRST, then multiply by the max(Te-Tc,0) grid -- this is the 
+        # Apply the per-degree dc-elimination weights to
+        # H and G first, then multiply by the max(Te-Tc,0) grid. This is the 
         # ordering consistent with the per-degree elimination and with 
         # Omega_eq1_RHS in the solver (weight-then-multiply).
-        # Previously the weights were applied to the coefficients of the PRODUCT
-        # (TeTc*H), which differs for laterally varying Te.
         Hp_coeffs = pysh.SHGrid.from_array(topo_grid_copyOmega).expand()
         Hp_coeffs = self.truncate(Hp_coeffs, lmax=lmax_calc)
         for l in range(Hp_coeffs.coeffs.shape[1]):
@@ -2126,9 +2026,9 @@ class VarTeModel:
         term_4 = self.rho_c*g_m*Tcind_grid_o *w_grid_copyOmega
         term_5 = self.rho_m*gTe_grid*TeTc_grid *w_grid_copyOmega  # gTe field instead of scalar
 
-        # drhol EXTENSION (zero if rho_l == rho_c): residual w-piece of the
+        # zero if rho_l == rho_c: residual w-piece of the
         # (dc-w) substitution, + v1v*g_m*drhol*max(Te-Tc,0)*P_l*w  with the
-        # weight applied to w FIRST (weight-then-multiply, as in the solver).
+        # weight applied to w first (weight-then-multiply, as in the solver).
         wp_coeffs = pysh.SHGrid.from_array(w_grid_copyOmega).expand()
         wp_coeffs = self.truncate(wp_coeffs, lmax=lmax_calc)
         for l in range(wp_coeffs.coeffs.shape[1]):
@@ -2141,7 +2041,7 @@ class VarTeModel:
         # Terms 2, 6, 7 are artefacts of the dc-ELIMINATION: they carry the
         # phi^-(l+2)-weighted H' and G' that replace dc. With dc = 0 they do not
         # exist. The drho_lm branch has instead, straight from DSP eq (5):
-        #   term_8: the -w half of  v1v*drho*g_m*max*(dc - w)/R  now STANDS ALONE
+        #   term_8: the -w half of  v1v*drho*g_m*max*(dc - w)/R  now stands alone
         #           (in the dc branch the +drho*w hidden in drho*dc cancels it,
         #           leaving only the small drhol piece that is term_6);
         #   term_9: + P_hat * drho_m, with drho_m from compute_drho(w, H, G). 
@@ -2150,7 +2050,7 @@ class VarTeModel:
             term_8 = 0.0
             term_9 = 0.0
         elif self.solve_for == 'G_lm':
-            # M6: dc = 0 AND drho = 0. term_8 (the standalone -w half) survives;
+            # dc = 0 and drho = 0. term_8 (the standalone -w half) survives;
             # every elimination artefact and the drhom term do not.
             term_2 = 0.0
             term_6 = 0.0
@@ -2180,13 +2080,9 @@ class VarTeModel:
 
 
         # The sum of terms divided by R is omega in the DSP/Banerdt definition
-        # (every term of DSP eq 5 carries 1/R). But the consumers of this output
-        # (cons_disp_S, stress/strain evaluation, and DSP's own A_lm formula,
-        # Beuthe 2008 eq 89) expect Beuthe's OMEGA = Re * omega -- see the DSP
-        # comment "Note that omega (Beuthe) = Re * omega". Returning plain omega
-        # made the Omega contribution ~Re (3.3e6x) too small, i.e. effectively
-        # absent, which flipped the sign of S and corrupted all stress/strain
-        # fields by factors of -0.4x to -5.6x. Hence the factor (Re/R) here.
+        # (every term of DSP eq 5 carries 1/R), but the consumers of this output
+        # (cons_disp_S, stress/strain evaluation) expect Beuthe's 
+        # Omega = Re * omega.
         Re = R - self.T_e_0/2
         Omega_grid_data = (  term_1 
                            + term_2 
@@ -2202,44 +2098,16 @@ class VarTeModel:
         Omega_clm = Omega_grid.expand()
         Omega_clm = self.truncate(Omega_clm, lmax=lmax_calc)
 
-        # Correctly set the degree 1 Omega coefficients
-        # ==== STEP 5c: drho_omega_corr, in BEUTHE's convention ================
-        # THE UNIT TRAP, and the reason the first attempt at this changed
-        # nothing visible. This function returns  Omega_Beuthe = Re * omega  --
+        # Correctly set the degree 0 and 1 Omega coefficients
+        # This function returns  Omega_Beuthe = Re * omega.
         # the terms above are R*omega and the assembly multiplies by (Re/R).
         # `drho_omega_correction` returns DSP's `omega`, which already carries
-        # the 1/R that every term of DSP eq (5) has. Adding the two directly is
-        # therefore wrong by a factor Re = 3.26e6: the correction lands ~6.5
-        # orders of magnitude too small and the plot is unchanged. It must be
+        # the 1/R that every term of DSP eq (5) has. It must be
         # scaled by Re here.
-        #
-        # WHY IT IS NEEDED AT ALL. DSP SOLVES for omega as one of its five
-        # unknowns, so its stored omega_lm contains drho_omega_corr by
-        # construction. M6 never forms omega as an unknown -- this function
-        # re-evaluates the eq-(5) CONTENT from the converged w -- so the
-        # correction has to be put back by hand. It is not a solver
-        # discrepancy: w and drho already agree with DSP to ~1e-12 relative.
-        # It propagates: cons_disp_S consumes Omega, so S_lm and every stress
-        # and strain field built from it inherit the omission.
         if omega_corr_phys is not None:
             _n = min(Omega_clm.coeffs.shape[1], omega_corr_phys.shape[1])
             Omega_clm.coeffs[:, :_n, :_n] += Re * omega_corr_phys[:, :_n, :_n]
-
-        # ==== STEP 5d: degree 0 ==============================================
-        # DSP assembles eq (5) with `for l in range(1, lmax+1)`, so its omega_lm
-        # has NO degree-0 term. M6 builds omega as a GRID and expands it, so the
-        # mean of that grid lands in [0,0,0] -- a uniform ~5e4 N/km offset, which
-        # is exactly the flat residual that survived the step-5c fix (residual
-        # power spiked at l = 0 and was ~zero for every l >= 1).
-        #
-        # It is physically arbitrary, not a discrepancy: omega enters the physics
-        # only through its surface gradient, and a constant has none. It is also
-        # harmless downstream -- cons_disp_S divides by -l(l+1) and sets
-        # S_lm[0,0,0] = 0 by hand, which is why S and every strain field already
-        # matched to ~1e-12 while Omega showed a constant offset. Zeroed here so
-        # the Omega comparison is like for like.
         Omega_clm.coeffs[0, 0, 0] = 0.0
-
         Omega_clm.coeffs[:, 1, :2] = (self.E * self.T_e_0**3 / (2.0 * R_e**3)) * q_clm.coeffs[:, 1, :2]    
 
         return Omega_clm
@@ -2345,8 +2213,11 @@ class VarTeModel:
 
         L = min(w_clm.lmax, topo_clm.lmax, lmax_calc)
 
-        H = self.truncate(topo_clm, L).copy();  H.coeffs[0, 0, 0] = 0.0
-        w = self.truncate(w_clm,    L).copy();  w.coeffs[0, 0, 0] = 0.0
+        H = self.truncate(topo_clm, L)
+        H.coeffs[0, 0, 0] = 0.0
+        
+        w = self.truncate(w_clm, L)
+        w.coeffs[0, 0, 0] = 0.0
 
         degs  = np.arange(L + 1, dtype=float)
         Cp    = 3.0 / (self.rhobar * (2.0*degs + 1.0))
@@ -2724,25 +2595,9 @@ class VarTeModel:
              maxa_raw_unstr) = (self.Omega_eq2_LHS(T_e_parent, a_eta_clm, lmax=lmax, 
                                               R=R, T_e_0=T_e_0, Re=Re, g0=g0, mass=mass))
 
-
-
             # terms 2a, 2b, 2c (+2d, zero) -- carry Delta' at the OUTPUT degree.
-            # b_tilde FIX (non-symmetric pathway): previously assembled per cell with
-            # lap_out on the ci side and scattered SYMMETRICALLY -- exact at constant
-            # Te (monopole omega-fields leave only diagonal cells) but WRONG for
-            # laterally varying Te: the (j,i) orientation must carry Delta'(l_j),
-            # not Delta'(l_i). Rebuilt in the omega_on block as
-            #     b_tilde = diag(Delta'_out) @ C_conv(2a+2b+2c fields),
-            # carrying the output weight on the correct side for both orientations.
-            # NOTE: 2d must NOT be gated here -- it is exactly the other way round.
-            # factorLHS_omega2d_dc is 0 in the dc branch (the (dc-w) cancellation) and
-            # NONZERO in the drho branch (dc = 0, so the -w half stands alone). The
-            # factor already carries the branch; gating on 'dc_lm' zeroed the only
-            # branch where the term is alive.
             fields_2sum = (Omega_LHS_2a_unstr + Omega_LHS_2b_unstr + Omega_LHS_2c_unstr
                            + Omega_LHS_2d_dc_unstr)
-
-
 
             # ---- scatter per-cell values into dense blocks (loop over CELLS) ------
             # (b_tilde no longer scattered here: built as a non-symmetric matrix
@@ -2759,26 +2614,9 @@ class VarTeModel:
             B[cj, ci] = cellB
 
 
-
-
             # ---- coupling blocks a_l, b_l --------------------------------------
             d_l2 = np.array([-l*(l+1)+2 for l,_ in mode_map], dtype=np.float64)
 
-            # ETA_FULL: Beuthe eqs (58)/(66) couplings  R^3*A(eta; F)  and
-            # -(1/R)*A(eta; w)  built from the existing plan. The pure-A weight
-            #   W_Aonly = -br/4,
-            #   br = (dl-dlp)^2 + 2(dl+dlp) - 8  +  dL^2 + 2dL - 2dL(dl+dlp)
-            # splits into per-TERM (dL-dependent) and per-CELL (dl,dlp) pieces,
-            # so three reduceat passes over term_gaunt_bare suffice:
-            #   g0 = conv(eta, .; 1),  g1 = conv(eta, .; dL),  g2 = conv(eta, .; dL^2)
-            #   A(eta;.)[cell] = -1/4 * [ ((dl-dlp)^2 + 2(dl+dlp) - 8)*g0
-            #                             + (2 - 2(dl+dlp))*g1 + g2 ]
-            # Monopole-eta check: dL=2, dl=dlp  ->  eta0*dl = eta0*Delta'  (the
-            # exact constant-Te fix). Same symmetric (i,j)<->(j,i) scatter as
-            # cellA (W_Aonly symmetric in dl<->dlp).
-            # Chunked: the direct form built `ebare` plus `ebare*term_dL` and
-            # `ebare*term_dL**2` -- five full-length arrays, 5 x 18.3 GB at
-            # lmax = 90. term_dL is derived from plan['term_L'] per block.
             eta_lm = pysh.shio.SHCilmToVector(eta_clm.coeffs)
             cell_g0, cell_g1, cell_g2 = cell_sums_eta_dL(
                 eta_lm, gidx, plan, starts, seg_len)
@@ -2811,9 +2649,6 @@ class VarTeModel:
             # NOTE: build_A_tilde_group2 forms dense N x N convolution matrices
             # and matmuls (~O(N^3)); a few seconds at lmax~45.
             # ------------------------------------------------------------------
-            # STEP 6: the only per-degree diagonal solve_beuthe still needs is Pw
-            # (phi^-(l'+2) on the operand degree). Build it once from g2's RTcR.
-            # DC FILTER: phi**-(l+2) IS 1/P2, the eq-(1) elimination -> x F1.
             DCfilter_mohoD = self.DCfilters(lmax)[0]
             Pw_diag = np.diag(np.array([g2['RTcR']**(-(l+2)) * DCfilter_mohoD[l]
                                         for l, _ in mode_map]))
@@ -2838,28 +2673,19 @@ class VarTeModel:
             # ---- eq-1 Omega LHS block ----------------------------------------
             # eta (Beuthe 2008 eq 58) is folded into the Omega fields themselves
             # (Omega_eq1_LHS): c1 halves carry eta*X, c2 halves Delta(eta*Te^2*X).
-            # No conv(eta) wrap is applied any more -- eta*[Te^2 Delta X] and
-            # Delta(eta Te^2 X) differ by the gradients of eta*Te^2 at variable Te.
-            # eta uses Re from the MEAN Te, consistent with derive_D_a.
             A = A + A_tilde + A_tilde_group2
 
 
             # ---- q's w-coupling: LHS diagonal, branch-dependent ---------------
-            # NOTE: Lam_q is NOT an Omega term -- it comes from q -- so it is added
-            # as a plain diagonal and must NOT carry eta.
+            # NOTE: Lam_q is not an Omega term, so it is added
+            # as a plain diagonal and must not carry eta.
             # dc branch  : Lam_q = qH with rho_l -> drhol   (zero iff rho_l==rho_c)
-            # drho branch: Lam_q_drho (built in Omega_eq1_LHS) -- nonzero even at
+            # drho branch: Lam_q_drho (built in Omega_eq1_LHS), nonzero even at
             #              rho_l == rho_c, since the g_m*drho term survives.
             # Both enter via  -Re^4*K1*q  =>  A_diag += Re^4*K1*Lam_q.
-            # STEP 3: both Lam_q arrays are precomputed in Omega_eq1_LHS. solve_beuthe
-            # only applies the branch-appropriate one to the diagonal.
-
-            # solve_for G_lm: Lam_q_drho carries
+            # G branch: Lam_q_drho carries
             #     + (g_M*M - g0*drho*B_2) * Dw_arr
-            # which is the delta-rho ELIMINATION term. With drho_lm identically zero that
-            # term is not merely unnecessary, it is wrong: it encodes "whatever density
-            # anomaly reproduces the observed geoid", and there is no observed geoid in
-            # forward mode.
+            #
 
             Lam_q_arr = (g2['Lam_q_dc']  if _use_dc else
                          g2['Lam_q_fwd'] if _fwd    else
@@ -2897,19 +2723,10 @@ class VarTeModel:
                                         starts, seg_len, ci, cj, N)
             b_tilde = np.diag(d_l2) @ C_2abc
 
-            # (The dc-branch Lam_q diagonal is applied ONCE, in the branch-gated
+            # (The dc-branch Lam_q diagonal is applied once, in the branch-gated
             #  block above. A second, identical copy used to live here -- it made
             #  A carry 2*Lam_q + fdc instead of Lam_q + fdc, i.e. exactly one
             #  extra Lam_q. Invisible at rho_l == rho_c, where Lam_q = 0.)
-
-            # drhol EXTENSION -- eq-2 omega dc coupling (zero iff rho_l == rho_c):
-            # the same + v1v*g_m*drhol*max*P_l'*w/R content must enter b_tilde,
-            # pattern of 2b/2c: field = max(Te-Tc,0)*(eta*alpha), output Delta',
-            # operand weight Pw. Built as an explicit (non-symmetric) matrix
-            # product to carry the output/operand weights on the correct sides.
-            # STEP 5: eq-2 dc coupling. The max*alpha field and the fdc_2d factor are
-            # now supplied by Omega_eq2_LHS / g2 -- solve_beuthe only forms the
-            # ordered matrix product  Delta'_out @ conv(max*alpha) @ Pw(operand).
             if _use_dc and g2['fdc_2d'] != 0.0:
                 C_maxa = build_conv_matrix(maxa_raw_unstr, gidx, plan['term_gaunt_bare'],
                                            starts, seg_len, ci, cj, N)
@@ -2928,7 +2745,7 @@ class VarTeModel:
                                               starts, seg_len, ci, cj, N)
                 b_tilde = b_tilde + np.diag(d_l2) @ C_Phata @ Dw_diag_2
 
-            # ETA FIELD FIX : b_tilde is the assembled eq-2 Omega LHS operator (2a/2b/2c
+            # b_tilde is the assembled eq-2 Omega LHS operator (2a/2b/2c
             # plus the dc and drho couplings above) -> apply conv(eta) once.
             # eq-2 Omega LHS: eta already sits inside via the eta*alpha fields
             # (Omega_eq2_LHS is fed a_eta_clm), i.e. Delta'(eta*alpha*X*w).
@@ -3004,7 +2821,7 @@ class VarTeModel:
         # no conv(eta) wrap. q is not an Omega term and never carried eta.
 
         # ============== the q correction hook =======================
-        # q_lm() returns the SCALED vector q = -Re^4 * q_phys / (E*Te0^3), so a
+        # q_lm() returns the scaled vector q = -Re^4 * q_phys / (E*Te0^3), so a
         # physical correction in Pa carries the same constant. No degree factor.
         # This single hook is all the framework needs: every correction in the
         # thin-shell system is an additive term on the right-hand side.
@@ -3067,7 +2884,6 @@ class VarTeModel:
         """
         topo_p, geoid_p, T_e_parent = topo_clm, geoid_clm, Te_clm
 
-
         g0 = self.g0
         R = self.R
         T_c = self.T_c
@@ -3076,9 +2892,7 @@ class VarTeModel:
         rho_l = self.rho_l
         lmax = self.lmax        
         grid_expansion_res = self.grid_expansion_res
-        nu = self.nu
         mass = self.mass
-
 
         # Perform some selftests to see if the gaunt code runs correctly
         selftest_gaunt()
@@ -3088,8 +2902,6 @@ class VarTeModel:
         self.T_e_0 = T_e_parent.coeffs[0,0,0]
         print(f'T_e_0 = {self.T_e_0/1e3:.2f} km')
         D_clm, a_clm, D_eta_clm, a_eta_clm, eta_clm = self.derive_D_a(T_e_parent, lmax)
-
-
 
         # Tc > min(Te) anywhere makes max(Te-Tc,0) and Tc*1[Te>Tc] non-band-limited,
         # so their expansion depends on the grid. Test on the grid the SOLVER uses
@@ -3208,7 +3020,7 @@ class VarTeModel:
                 dc_it = self.compute_dc(w, topo_use, geoid_MS, R, lmax,
                                         grid_expansion_res)
             elif self.solve_for == 'G_lm' and dc_pre is not None:
-                dc_it = self.truncate(dc_pre, lmax).copy()   # relief = w - dc_pre
+                dc_it = self.truncate(dc_pre, lmax)   # relief = w - dc_pre
             else:
                 dc_it = pysh.SHCoeffs.from_zeros(lmax)
             
@@ -3269,6 +3081,7 @@ class VarTeModel:
             drho_q  = np.zeros_like(q.coeffs)
             drho_om = np.zeros_like(q.coeffs)
 
+            # Damp the correction factors every third iter
             if _damp_now:
                 drho_q, drho_om, H_corr, w_corr, wdc_corr = (
                     0.5*(hist_d[1][k] + hist_d[2][k]) for k in range(5))
@@ -3284,8 +3097,6 @@ class VarTeModel:
 
                 if self.solve_for == 'drho_lm':
                     # q and omega corrections, summed over the live interfaces.
-                    # Note the OBSERVED geoid, not geoid_MS: DSP forms (H - G)
-                    # from the input constraint directly, not via eq (1).
                     for _interface, _live in (('H', gate_H), ('dc', gate_dc),
                                               ('w', gate_w)):
                         if not _live:
@@ -3296,10 +3107,7 @@ class VarTeModel:
                         drho_q  += _q_part
                         drho_om += _om_part
 
-                    # Each density-aware geoid correction REPLACES its pure-FA
-                    # counterpart where its gate is live: corr_nmax_drho returns
-                    # finite amplitude AND lateral density from one call, so
-                    # summing them would subtract the mass sheet twice.
+                    # Compute the correction term for each relief interface
                     _geo = lambda face: self.interface_geoid_correction(
                             face, R, mass, lmax, grid_expansion_res,
                             self.nmax, topo_clm=topo_use, w_clm=w, dc_clm=dc_it,
@@ -3312,10 +3120,7 @@ class VarTeModel:
                         w_corr   = _geo('w')
 
 
-            # ---- ONE history, ONE kernel rebuild, both branches --------
-            # This is the part that must NOT sit inside the solve_for
-            # conditional: without it the dc_lm branch never updates its
-            # right-hand side and the loop has nothing to converge on.
+            # Store correction factors, resetting every third iteration
             hist_d[2 if it % 2 == 0 else 1] = (
                 drho_q.copy(), drho_om.copy(),
                 H_corr.copy(), w_corr.copy(), wdc_corr.copy())
@@ -3324,20 +3129,14 @@ class VarTeModel:
             geoid_MS        = self.geoid_mass_sheet(geoid_use, corrG, lmax)
             q_corr_phys     = self.q_correction_from_geoid(corrG, corrGc,
                                                       R, g0, mass) + drho_q
-            # None rather than a zero array: solve_beuthe skips the omega
-            # hook entirely when it is None, saving four full-resolution
-            # transforms per iteration in the dc_lm branch.
+
+
             omega_corr_phys = drho_om if self.solve_for == 'drho_lm' else None
 
-            # print(f'      RMS(corrG)/RMS(G_obs) = {RMS(corrG)/RMS(G_obs):9.6f}'
-            #       '       RMS H_corr/w_corr/wdc_corr = '
-            #       f'{RMS(H_corr):.4f} / {RMS(w_corr):.4f} / {RMS(wdc_corr):.4f} m/(kg/m^3)\n')
 
         print(f'Finished solving in {(time.perf_counter()-t):.1f}s ({it} iters)\n')
 
-        # ---- the recovered internal structure ---------------------------
-        # geoid_MS is the geoid this w was solved with, so eq (1) inverts
-        # consistently; degree 0 is dropped (dc varies about T_c).
+        # Compute the updated internal loads depending on solve_for set
         if self.solve_for == 'dc_lm':
             dc_out = self.compute_dc(w, topo_use, geoid_MS, R, lmax,
                                      grid_expansion_res)
@@ -3351,13 +3150,7 @@ class VarTeModel:
         else:
             dc_out, drho_out = dc_pre, None
 
-        # The geoid this solution produces. In the inverse modes the root is
-        # the one just recovered, so eq (1) must be evaluated with it -- with
-        # dc = 0 it would return the geoid of a root-free crust, which is not
-        # the solution. Fed its own root, the dc_lm branch reproduces the
-        # observed geoid to rounding, which is a free consistency check.
-        # The drho_lm branch has no density term in eq (1) as written here, so
-        # its geoid is reported as None rather than as something misleading.
+        # The geoid this solution produces. 
         solutions_w    = w
         if self.solve_for == 'drho_lm':
             solutions_G = solutions_Gc = None
@@ -3379,7 +3172,7 @@ class VarTeModel:
                 lmax_grid=grid_expansion_res, g0=g0, mass=mass,
                 corrG=corrG, corrGc=corrGc, dc_pre=_dc_for_G)
 
-
+        # Store all the resulting coeffs
         self.Te_lm = T_e_parent
         self.w_lm  = solutions_w
         self.F_lm  = F
@@ -3398,10 +3191,6 @@ class VarTeModel:
         self.geoid_ms = geoid_MS
         self.iters = it
         
-
-        return dict(w=solutions_w, G=solutions_G, Gc=solutions_Gc, F=F, q=q,
-                    topo=topo_use, geoid=geoid_use, geoid_MS=geoid_MS,
-                    dc=dc_out, drho=drho_out, iters=it)
 
 
     def export_dc(self, out, Te_clm, path):
@@ -3428,138 +3217,3 @@ class VarTeModel:
                  filt=(-1 if self.filter_type is None else self.filter_half))
         print(f'  saved {path}   RMS(dc) = '
               f'{np.sqrt(np.mean(out["dc"].coeffs[:, 2:, :]**2)):.4f} m')
-
-    # ==================================================================
-    #  Plotting. Each takes the dict returned by solve(); nothing here
-    #  feeds back into the model.
-    # ==================================================================
-
-    def report_geoid(self, out):
-        """Print the modelled-vs-observed geoid misfit, globally and per degree."""
-        if out['G'] is None:
-            print('\n  (no modelled geoid: the drho_lm branch fits the observed '
-                  'geoid by construction and eq (1) here carries no density term)')
-            return None, None
-        lmax = self.lmax
-        G_pred = out['G'].coeffs.copy()
-        G_obs = out['geoid'].coeffs.copy()
-        # degree 0 is the shape convention (both hold R); strip it from both or
-        # the "residual" is the planetary radius
-        G_pred[0, 0, 0] = 0.0
-        G_obs[0, 0, 0] = 0.0
-        rms = lambda a: np.sqrt(np.mean(a[:, 2:lmax+1, :]**2))
-        print(f"\n{'='*60}\nMODELLED vs OBSERVED GEOID\n{'='*60}")
-        print(f"  RMS(G_obs)  = {rms(G_obs):.4f} m")
-        print(f"  RMS(G_pred) = {rms(G_pred):.4f} m")
-        print(f"  RMS(diff)   = {rms(G_pred - G_obs):.4f} m"
-              f"   ({rms(G_pred - G_obs)/rms(G_obs):.4e} relative)")
-        print(f"  degree 1    : max|G_pred - G_obs| = "
-              f"{np.abs(G_pred[:, 1, :] - G_obs[:, 1, :]).max():.3e} m")
-        print('\n  per-degree geoid residual:')
-        for l in [2, 3, 4, 5, 8, 10, 15, 20, 30, lmax]:
-            if l > lmax:
-                continue
-            n = np.sqrt(np.mean((G_pred - G_obs)[:, l, :l+1]**2))
-            d = np.sqrt(np.mean(G_obs[:, l, :l+1]**2))
-            print(f'    l = {l:2d} : {n:.4e} m   ({n/max(d, 1e-30):.3e} rel)')
-        return G_pred, G_obs
-
-    def plot_geoid(self, out, cmap=scm.diverging.Vik_20.mpl_colormap, cmap_diff=cmc.broc):
-        """Modelled geoid, observed geoid, and their difference."""
-        if out['G'] is None:
-            print('  (plot_geoid skipped: no modelled geoid in the drho_lm branch)')
-            return
-        G_pred, G_obs = out['G'].coeffs.copy(), out['geoid'].coeffs.copy()
-        G_pred[0, 0, 0] = 0.0
-        G_pred[:, 1, :] = 0.0
-        G_pred[0, 2, 0] = 0.0
-        G_obs[0, 0, 0] = 0.0
-        res = self.grid_expansion_res
-        G_diff = pysh.SHCoeffs.from_array(G_pred - G_obs).expand(lmax=res)
-        lim_d = np.abs(G_diff.data).max()
-        lim_a = np.abs(pysh.SHCoeffs.from_array(G_obs).expand(lmax=res).data).max()
-        fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(9, 13))
-        for ax, arr, lab, ttl, cm_, lim in (
-                (ax1, G_pred, '$G_{pred}$ [m]', 'Forward modelled geoid', cmap, lim_a),
-                (ax2, G_obs,  '$G_{obs}$ [m]',  'Observed geoid',         cmap, lim_a),
-                (ax3, None,   '$G_{pred} - G_{obs}$ [m]',
-                 'Modelled - observed geoid residual', cmap_diff, lim_d)):
-            grid = G_diff if arr is None else pysh.SHCoeffs.from_array(arr).expand(lmax=res)
-            grid.plot(ax=ax, cmap=cm_, cmap_limits=[-lim, lim], colorbar='bottom',
-                      cb_label=lab, show=False)
-            ax.set_title(ttl, fontweight='bold')
-        plt.tight_layout()
-        self._save(fig, 'geoid_residual')
-        plt.show()
-
-    def plot_fields(self, out, Te_clm, cmap1=cmc.navia, cmap2=cmc.lajolla, 
-                    cmap3=cmc.roma_r):
-        """Input topography and Te, the prescribed root, and the flexure."""
-        res, R = self.grid_expansion_res, self.R
-        fig, ((a0, a1), (a2, a3)) = plt.subplots(2, 2, figsize=(13, 8))
-        kw = dict(tick_interval=[90, 45], grid=True, colorbar='right')
-        topo_km = out['topo'].expand(lmax=res)
-        cmap_limits_topo =[-8, 10]
-        topo_km.data = (topo_km.data - R)/1e3
-        topo_km.plot(ax=a0, cmap=cmap1, cmap_limits=cmap_limits_topo, 
-                     cb_label='Topography [km]', **kw)
-        a0.set_title(f'Topography, lmax = {self.lmax}')
-        Te_km = Te_clm.expand(lmax=res)
-        Te_km.data = np.round(Te_km.data/1e3, 2)
-        Te_km.plot(ax=a1, cmap=cmap2, cb_label=r'$T_e$ [km]', **kw)
-        a1.set_title('Elastic thickness input map')
-        if out['dc'] is not None:
-            pysh.SHGrid.from_array(out['dc'].expand(lmax=res).data/1e3).plot(
-                ax=a2, cmap=cmap3, cb_label=r'$\delta c$ [km]', **kw)
-            a2.set_title('Prescribed crustal root')
-        else:
-            a2.set_visible(False)
-        w_grid = out['w'].expand(lmax=res).data/1e3
-        pysh.SHGrid.from_array(w_grid).plot(ax=a3, cmap=cmap3,
-                                            cb_label=r'$w$ [km]', **kw)
-        a3.set_title('Flexure (output)')
-        a3.contour(w_grid > 0, levels=[0.99], extent=(0, 360, -90, 90),
-                   colors='k', origin='upper')
-        plt.tight_layout()
-        self._save(fig, 'input_output_fields')
-        plt.suptitle('Input topography, Te, and dc_lm + output flexure w_lm')
-        plt.tight_layout()
-        plt.show()
-
-    def plot_admittance(self, out):
-        """Global admittance and correlation, modelled against observed."""
-        if out['G'] is None:
-            print('  (plot_admittance skipped: no modelled geoid in the '
-                  'drho_lm branch)')
-            return
-        lmax, R, g0 = self.lmax, self.R, self.g0
-        topo = out['topo'].coeffs
-        Z_mod, _, g_mod = pysh.spectralanalysis.SHAdmitCorr(out['G'].coeffs, topo, lmax)
-        Z_obs, _, g_obs = pysh.spectralanalysis.SHAdmitCorr(out['geoid'].coeffs, topo, lmax)
-        l = np.arange(lmax + 1)
-        to_mgal_km = (g0 / R) * (l + 1) * 1e8       # geoid m/m -> mGal/km
-        fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 10))
-        a1.plot(l[2:], (Z_mod*to_mgal_km)[2:], label='Modelled')
-        a1.plot(l[2:], (Z_obs*to_mgal_km)[2:], '--', label='Observed')
-        a1.set(xlabel='Spherical harmonic degree', ylabel='Z [mGal km$^{-1}$]',
-               title='Admittance')
-        a2=a1.twinx()
-        a2.plot(l[2:], g_mod[2:], label='Modelled')
-        a2.plot(l[2:], g_obs[2:], '--', label='Observed')
-        a2.set(xlabel='Spherical harmonic degree', ylabel='Correlation',
-               title='Correlation')
-        # The modelled geoid is built entirely from the topography, so its
-        # correlation is 1 by construction (variable Te and the finite-amplitude
-        # terms move it only slightly). A lower observed correlation means
-        # gravity that no topography-driven model can produce.
-        for ax in (a1, a2):
-            ax.grid(True)
-            ax.legend(loc='lower right')
-        plt.tight_layout()
-        self._save(fig, 'admittance_correlation')
-        plt.show()
-
-    def _save(self, fig, name):
-        if self.savefigs:
-            fig.savefig(os.path.join(self.savepath, f'{name}_lmax{self.lmax}.png'),
-                        dpi=200)
