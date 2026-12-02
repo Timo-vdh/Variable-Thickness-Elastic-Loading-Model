@@ -96,20 +96,19 @@ def twostep_Te_clm(case, Te_big, Te_sml, sigma_deg=2.0):
                                       lmax_fit=grid_res, verbose=False)
     return Te_clm
 
-def geoid_to_mgal(geoid_clm):
+def geoid_to_mgal(geoid_coeffs):
     """Geoid [m] -> free-air gravity [mGal], per degree, before windowing."""
-    g = geoid_clm.copy()
-    for l in range(g.lmax + 1):
-        g.coeffs[:, l, :] *= (g0 / R) * (l + 1) * 1e5
+    g = pysh.SHCoeffs.from_array(np.array(geoid_coeffs, copy=True))
+    l = np.arange(g.lmax + 1).reshape(1, -1, 1)
+    g.coeffs *= (g0 / R) * (l + 1) * 1e5
     g.coeffs[:, :2, :] = 0.0
     return g
-
 def loc_spectra(case, topo_km, grav_mgal):
     """Multitaper localized admittance Z and correlation gamma."""
     capwin = pysh.SHWindow.from_cap(theta=case['cap_angle'], lwin=case['lwin'])
     k = capwin.number_concentrated(0.99)          # tapers concentrated above 99%
     if k < 1:
-        return None, None, None, None
+        return None, None, None
     kw = dict(clat=case['win_lat'], clon=case['win_lon'])
     p_topo, _ = capwin.multitaper_spectrum(topo_km, k, **kw)
     p_grav, _ = capwin.multitaper_spectrum(grav_mgal, k, **kw)
@@ -157,6 +156,10 @@ PLOT_CASES = [
               ]
 case_by_label = {c['label']: c for c in CASES}
 
+# Topography relief in km
+topo_km = topo_clm/1e3
+topo_km.coeffs[0, 0, 0] = 0.0
+
 # Plot admittance and correlation spectra per volcano
 fig, axes = plt.subplots(2,2, figsize=(12, 10), 
                          layout='constrained', 
@@ -167,14 +170,14 @@ for row, label in enumerate(PLOT_CASES):
     ax = axes.flat[row]
     ax.set_title(f'{case["label"]}', fontweight='bold')
 
-    # Topography relief in km
-    topo_km = topo_clm/1e3
-    topo_km.coeffs[0, 0, 0] = 0.0
-
     # Two-step Te_inner/Te_outer
     out = twostep_out[(case["label"], Te_inner, Te_outer)]
     degrees, admittance_v, correlation_v = loc_spectra(case, topo_km, geoid_to_mgal(out))
-    
+    if degrees is None:
+        ax.text(0.5, 0.5, 'no taper concentrated above 99 %',
+                ha='center', va='center', transform=ax.transAxes)
+        continue
+
     # Set x-axis limits per case
     x0, x1 = case['xlim'][0], min(case['xlim'][1], degrees[-1])
     sel = (degrees >= x0) & (degrees <= x1)

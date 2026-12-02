@@ -15,7 +15,7 @@ import pandas as pd
 import pyshtools as pysh
 from VarTeModel import (VarTeModel, 
                         build_Te_indicator, Te_clm_from_indicator,
-                        TE_MAP_DIR, REPO_ROOT)
+                        TE_MAP_DIR)
 import matplotlib.pyplot as plt
 from cmcrameri import cm as cmc
 from palettable import scientific as scm
@@ -157,14 +157,14 @@ Te_grid.plot(ax=ax1, cmap=cmc.lajolla_r,
              ticks='WSne',
              **args_plot)
 
-grid_w = model.w_lm.expand(**args_expand)/1e3
+grid_w = pysh.SHCoeffs.from_array(model.w_lm).expand(**args_expand)/1e3
 grid_w.plot(ax=ax2, cmap=cmc.roma_r, 
             cb_label='Upward displacement $w$ [km]',
              ticks='wSnE',
              ylabel=None,
             **args_plot)
 
-grid_dc = model.dc_lm.expand(**args_expand)/1e3
+grid_dc = pysh.SHCoeffs.from_array(model.dc_lm).expand(**args_expand)/1e3
 grid_dc.plot(ax=ax3, cmap=cmc.navia, 
              cb_label=r'Crustal root variations $\delta c$ [km]',
              ticks='WSne',
@@ -182,18 +182,34 @@ plt.tight_layout()
 plt.show()
 
 
-# Save the input configuration and computed coefficients to be used as 
-# ground-truth references
-ref_path = "ref_solution"
-os.makedirs(ref_path, exist_ok=True)
-np.savez(file=os.path.join(ref_path, 'Reference_solutions_dclm'),
-         lmax=lmax, grid_res=3*lmax,
-         nu=nu, E=E, solve_for='dc_lm',
+# Save the input configuration and computed coefficients for later use, if desired
+sol_path = "ref_solution"
+os.makedirs(sol_path, exist_ok=True)
+np.savez(file=os.path.join(sol_path, 'Solutions_dclm'),
+         lmax=lmax, grid_res=grid_res,
+         nu=nu, E=E, solve_for=solve_for,
          T_c=T_c, rho_l=rho_l, rho_c=rho_c, rho_m=rho_m,
          filter_type=filter_type, filter_half=filter_half,
          nmax=nmax, delta_max=delta_max, iter_max=iter_max, damp=damp,
          Te_source=Te_source, Te_filename=Te_filename, Te_column=Te_column,
          
-         Te_clm=Te_clm, w_clm=model.w_lm, dc_clm=model.dc_lm, sum_stress=sum_stress_clm
+         Te_clm=Te_clm.coeffs, w_clm=model.w_lm, 
+         dc_clm=model.dc_lm, sum_stress=sum_stress
          )
 
+# In case you want to compare your results with the ground-truth results of the 
+# released model, you can do this by comparing the SHCoeffs:
+def _coeffs(npz, key):
+    """Plain array from either the new files or the old pickled SHCoeffs."""
+    x = npz[key]
+    return x.item().coeffs if x.dtype == object else x
+
+sol_new     = np.load(os.path.join(sol_path, 'Solutions_dclm.npz'), 
+                      allow_pickle=True)
+sol_ref = np.load(os.path.join(sol_path, 'Reference_solutions_dclm.npz'),
+                      allow_pickle=True)
+
+for key in ('w_clm', 'dc_clm'):
+    a, b = _coeffs(sol_ref, key), _coeffs(sol_new, key)
+    d = np.abs(a - b).max()
+    print(f'{key:7s}: max |diff| = {d:.3e} m,  rel = {d/np.abs(a).max():.3e}')
