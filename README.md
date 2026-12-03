@@ -11,7 +11,7 @@ To run the model, it is required to once compute Gaunt coefficients, which are t
 ## Limitations
 - The model is discontinuous at points where the elastic thickness transitions from deeper to shallower than the mean crustal thickness, which causes a small inconsistency in the model outputs. Future efforts on improving this can be done by creating a smooth transition at these regions.
 - The model does not incorporate toroidal loading (V in [Beuthe, 2008][beuthe2008]) as a relation for this was not known during development
-- The model does not incorporate a formulation for the differential operator **B** of [Beuthe (2008)][beuthe2008], as this too was not known during the development of the model, causing also toroidal displacements to be absent in the formulation. Future improvements should focus on deriving a spectral notation and implementing this operator completely. These additions are simple additions to the already present terms.
+- The model does not incorporate a formulation for the differential operator **B** of [Beuthe (2008)][beuthe2008], as this too was not known during the development of the model, causing also toroidal displacements to be absent in the formulation. It is expected that toroidal displacements without a specific toroidal load are negligible to the displacement, stress, strain, and gravity results. Future improvements could focus on deriving a spectral notation and implementing this operator completely. These additions are simple additions to the already present terms.
 
 ## Dependencies
 The model heavily relies on the [pyshtools][pyshtools] package of ([Wieczorek & Meschede, 2018][wieczorek2018]), used extensively for the spherical harmonic transforms, Gaunt coefficient computations and gravitational potential finite amplitude calculations. Additionally, the model is developed with much inspiration by the [Displacement_strain_planet][dsp] package of [Broquet (2024)][broquet2024] and also uses several functions of this code.
@@ -30,7 +30,7 @@ To the author's knowledge there is no other planetary elastic loading model that
 - Constant Te stress fields against [Andrews-Hanna et al. (2008)][andrewshanna2008].
 
 ## Files
-`VarTeModel.py` contains all the elastic loading functionalities and computations for gravity, displacements, internal variations, stresses and strains. The model can be solved by calling only `solve(topo_clm, geoid_clm, Te_clm)`, after which the loading equations are solved consistently depending on which parameter is solved for (either crustal thickness variations, internal density variations, or geoid height).
+`vartemodel.py` contains all the elastic loading functionalities and computations for gravity, displacements, internal variations, stresses and strains. The model needs to be initialized (see examples) and can be solved by calling only `solve(topo_clm, geoid_clm, Te_clm)`, after which the equations are solved consistently depending on which parameter is solved for (either crustal thickness variations, internal density variations, or geoid height).
 
 `Gaunt_utils_v5.py` contains the framework for constructing, saving, and loading the Gaunt coefficients in an optimized way using structure of arrays (SoA).
 
@@ -49,18 +49,35 @@ The required packages can be installed with pip:
     pip install -r requirements.txt
 
 ## Examples
-One example file (VarTeModel_example_runner.py) is created to show how to initialize the model when inverting the observed gravity and topography for lateral crustal thickness variations, assuming no lateral density variations are present.
+Two example files (VarTeModel_example_CrustalRoots.py & VarTeModel_example_LocAdm.py) are created to show how to initialize and solve the model. The models have two different workflows:
+- **VarTeModel_example_CrustalRoots.py:** Invert the observed gravity and topography for lateral crustal thickness variations, assuming no lateral density variations are present.
+- **VarTeModel_example_LocAdm.py:** Forward model the gravity field and obtain the localized admittance and correlation of four Martian volcanoes.
 
-The example can be run with
+The examples can be run with
 
-    python VarTeModel_example_runner.py
+    python VarTeModel_example_CrustalRoots.py
+    python VarTeModel_example_LocAdm.py
     
-or open `VarTeModel_example_runner.py` in a python GUI and run it from the repository folder.
-On the first run, the Gaunt coefficients are computed and cached locally; this can take a while for high `lmax`. Later runs load the cached file.
+or open in a python GUI and run it from the repository folder.
+On the first run, the Gaunt coefficients are computed and cached locally; this can take several minutes for high lmax. Later runs load the cached file.
 
 ## Author
 Timo van den Heuvel (Timo-vdh, timo.vandenheuvel@dlr.de)
 
+## Cite
+The model can be cited as: van den Heuvel, T. (2026). Timo-vdh/Variable-Thickness-Elastic-Loading-Model (Version 0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24758159
+
+    @software{vandenHeuvel2026,
+      author       = {van den Heuvel, Timo},
+      title        = {Timo-vdh/Variable-Thickness-Elastic-Loading-Model:
+                       Initial formal release},
+      year         = {2026},
+      publisher    = {Zenodo},
+      version      = {0.1.0},
+      doi          = {10.5281/zenodo.24758159},
+      url          = {https://github.com/AB-Ares/Displacement_strain_planet},
+    }
+    
 ## Acknowledgements
 This code has been developed for my MSc Thesis work at Delft University of Technology and DLR Berlin. I would like to greatly thank Adrien Broquet and Bart Root for their extensive supervision and advice throughout the development and improvement of the code.
 
